@@ -1,0 +1,44 @@
+# Goes back to the release that was live before the last switch. Starts at once,
+# because it is for emergencies. Does not need a build.
+name: rollback-$(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  - name: regions
+    displayName: "Regions (choose one only during an outage of the other)"
+    type: string
+    default: primary secondary
+    values:
+      - primary secondary
+      - primary
+      - secondary
+
+trigger: none
+pr: none
+
+variables:
+  - template: variables.yml
+
+pool:
+  vmImage: $(agentImage)
+
+lockBehavior: sequential
+
+stages:
+  - stage: Rollback
+    jobs:
+      - deployment: Rollback
+        timeoutInMinutes: 60
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/az.yml
+                  parameters:
+                    title: Go back to the release before
+                    run: |
+                      sh scripts/bluegreen.sh rollback
+                      sh scripts/bluegreen.sh status
+                    env:
+                      REGION_KEYS: ${{ parameters.regions }}

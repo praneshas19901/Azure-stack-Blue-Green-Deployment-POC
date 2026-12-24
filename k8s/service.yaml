@@ -1,0 +1,19 @@
+# Internal load balancer of one color. The address is fixed, because the
+# Application Gateway has it in its pool.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{WORKLOAD}}
+  namespace: {{NAMESPACE}}
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    service.beta.kubernetes.io/azure-load-balancer-internal-subnet: "{{INGRESS_SUBNET}}"
+    service.beta.kubernetes.io/azure-load-balancer-ipv4: "{{ADDRESS}}"
+spec:
+  type: LoadBalancer
+  selector:
+    app: {{WORKLOAD}}
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{CONTAINER_PORT}}

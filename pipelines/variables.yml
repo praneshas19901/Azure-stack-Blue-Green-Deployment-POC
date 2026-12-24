@@ -1,0 +1,30 @@
+# Settings of all pipelines. Nothing here is secret. Change the values that
+# are marked with CHANGE.
+variables:
+  # Azure Resource Manager service connection with workload identity federation.
+  # The name, and the id from the address bar of its page.
+  azureServiceConnection: "azure-bluegreen" # CHANGE
+  azureServiceConnectionId: "00000000-0000-0000-0000-000000000000" # CHANGE
+
+  # Storage account of the Terraform state (README section 4.1)
+  stateStorageAccount: "sttfstate12345" # CHANGE
+
+  # Website
+  domainName: "www.example.com" # CHANGE
+  dnsZoneName: "example.com" # CHANGE
+  dnsZoneResourceGroup: "dns" # CHANGE
+  acmeEmail: "platform@example.com" # CHANGE
+
+  # People who approve an apply, a switch and a database move. One name, group
+  # or address per line.
+  approvers: "platform@example.com" # CHANGE
+
+  # Must be "<project>-<environment>" of the Terraform variables
+  namePrefix: "webapp-prod"
+
+  # One place for the regions
+  primaryRegion: "northeurope"
+  secondaryRegion: "westeurope"
+
+  terraformVersion: "1.17.3"
+  agentImage: "ubuntu-24.04"

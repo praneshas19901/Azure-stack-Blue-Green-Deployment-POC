@@ -1,0 +1,135 @@
+# Pipeline 1: infrastructure as code.
+#   Validate  format and validate. No Azure access. Also on pull requests
+#   Plan      main branch only
+#   Apply     after an approval. Applies exactly the saved plan
+#
+# The live color, the images and the maintenance switch are not in Terraform.
+# An apply never changes them.
+name: iac-$(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  # The Container Apps or AKS switch. A push and the weekly run use "keep".
+  - name: computePlatform
+    displayName: "Compute platform (the first run must choose aca or aks)"
+    type: string
+    default: keep
+    values:
+      - keep
+      - aca
+      - aks
+  - name: confirmPlatformChange
+    displayName: "Confirm a platform change (users see the maintenance page)"
+    type: boolean
+    default: false
+
+trigger:
+  batch: true
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - iac
+      - app/error.html
+      - maintenance/index.html
+      - pipelines/iac.yml
+      - pipelines/templates
+      - pipelines/variables.yml
+      - scripts/choose-platform.sh
+      - scripts/install-terraform.sh
+      - scripts/terraform.sh
+
+# Only for GitHub. In Azure Repos, add a build validation policy to main.
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - iac
+      - pipelines/iac.yml
+
+# The gateway certificate lives 90 days or less. The weekly plan renews it 30
+# days before its end, and then waits for an approval like every change.
+schedules:
+  - cron: "17 4 * * 1"
+    displayName: Weekly certificate check
+    branches:
+      include:
+        - main
+    always: true
+
+variables:
+  - template: variables.yml
+  - name: isMain
+    value: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
+
+pool:
+  vmImage: $(agentImage)
+
+lockBehavior: sequential
+
+stages:
+  - stage: Validate
+    jobs:
+      - job: Validate
+        steps:
+          - bash: |
+              set -euo pipefail
+              . scripts/install-terraform.sh
+              terraform fmt -check -diff -recursive iac
+              terraform -chdir=iac init -backend=false -input=false
+              terraform -chdir=iac validate
+            displayName: Check the Terraform code
+            env:
+              TERRAFORM_VERSION: $(terraformVersion)
+
+  - stage: Plan
+    condition: and(succeeded(), eq(variables['isMain'], 'True'))
+    jobs:
+      - job: Plan
+        steps:
+          - template: templates/az.yml
+            parameters:
+              title: Plan
+              stepName: plan
+              run: bash scripts/terraform.sh plan
+              env:
+                COMPUTE_PLATFORM: ${{ parameters.computePlatform }}
+                CONFIRM_PLATFORM_CHANGE: ${{ lower(parameters.confirmPlatformChange) }}
+                STATE_ACCOUNT: $(stateStorageAccount)
+                TERRAFORM_VERSION: $(terraformVersion)
+                TF_VAR_primary_region: $(primaryRegion)
+                TF_VAR_secondary_region: $(secondaryRegion)
+                TF_VAR_domain_name: $(domainName)
+                TF_VAR_dns_zone_name: $(dnsZoneName)
+                TF_VAR_dns_zone_resource_group: $(dnsZoneResourceGroup)
+                TF_VAR_acme_email: $(acmeEmail)
+
+  - stage: Apply
+    dependsOn: Plan
+    condition: and(succeeded(), eq(dependencies.Plan.outputs['Plan.plan.changes'], 'true'))
+    variables:
+      platform: $[ stageDependencies.Plan.Plan.outputs['plan.platform'] ]
+    jobs:
+      - template: templates/approve.yml
+        parameters:
+          message: "Read the output of the Plan job. Approve to apply exactly that plan."
+
+      - deployment: Apply
+        dependsOn: Approve
+        timeoutInMinutes: 180
+        environment: infrastructure
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/az.yml
+                  parameters:
+                    title: Apply
+                    run: bash scripts/terraform.sh apply
+                    env:
+                      PLATFORM: $(platform)
+                      STATE_ACCOUNT: $(stateStorageAccount)
+                      TERRAFORM_VERSION: $(terraformVersion)

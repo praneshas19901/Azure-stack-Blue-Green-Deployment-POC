@@ -1,0 +1,22 @@
+# A job that waits for a person. Nobody answers: it stops after one day.
+parameters:
+  - name: message
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+
+jobs:
+  - job: Approve
+    displayName: Wait for approval
+    dependsOn: ${{ parameters.dependsOn }}
+    pool: server
+    timeoutInMinutes: 1440
+    steps:
+      - task: ManualValidation@1
+        timeoutInMinutes: 1430
+        inputs:
+          notifyUsers: $(approvers)
+          approvers: $(approvers)
+          instructions: ${{ parameters.message }}
+          onTimeout: reject

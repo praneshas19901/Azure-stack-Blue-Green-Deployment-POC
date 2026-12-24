@@ -1,0 +1,38 @@
+# Runs commands after a sign-in with the service connection. The sign-in uses a
+# short lived token of this job. There is no password or key.
+parameters:
+  - name: title
+    type: string
+  - name: run
+    type: string
+  # Sets a name, so other jobs can read output variables of the step.
+  - name: stepName
+    type: string
+    default: ""
+  # Extra environment variables
+  - name: env
+    type: object
+    default: {}
+
+steps:
+  - task: AzureCLI@2
+    displayName: ${{ parameters.title }}
+    ${{ if ne(parameters.stepName, '') }}:
+      name: ${{ parameters.stepName }}
+    inputs:
+      azureSubscription: $(azureServiceConnection)
+      scriptType: bash
+      scriptLocation: inlineScript
+      addSpnToEnvironment: true
+      inlineScript: |
+        set -euo pipefail
+        export AZURE_CORE_ONLY_SHOW_ERRORS=true
+        ${{ parameters.run }}
+    env:
+      NAME_PREFIX: $(namePrefix)
+      DOMAIN_NAME: $(domainName)
+      # Sign-in of Terraform. It renews its token by itself during a long apply.
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      ARM_USE_OIDC: "true"
+      ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID: $(azureServiceConnectionId)
+      ${{ insert }}: ${{ parameters.env }}

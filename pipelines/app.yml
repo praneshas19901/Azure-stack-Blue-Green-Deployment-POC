@@ -1,0 +1,124 @@
+# Pipeline 2: build and deploy from the main branch, blue-green.
+#   Test     syntax check and unit tests. Also on pull requests
+#   Build    build the image and push it to the registry (both regions get it)
+#   Standby  start the image on the standby color of each region and test it
+#            through the test listener of the gateway
+#   Switch   after an approval. Move the production listener to that image
+#
+# To go back to the release before, run pipelines/rollback.yml.
+name: app-$(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  - name: regions
+    displayName: "Regions (choose one only during an outage of the other)"
+    type: string
+    default: primary secondary
+    values:
+      - primary secondary
+      - primary
+      - secondary
+
+trigger:
+  batch: true
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app
+      - aca
+      - k8s
+      - pipelines/app.yml
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app
+      - pipelines/app.yml
+
+variables:
+  - template: variables.yml
+  - name: isMain
+    value: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
+  # Every run makes a new release, also for the same commit. A retry of a stage
+  # keeps the number.
+  - name: imageTag
+    value: $(Build.BuildId)
+
+pool:
+  vmImage: $(agentImage)
+
+lockBehavior: sequential
+
+stages:
+  - stage: Test
+    jobs:
+      - job: Test
+        steps:
+          # The same Node.js version as in app/Dockerfile
+          - bash: |
+              docker run --rm --volume "$PWD/app:/app" --workdir /app node:24-alpine \
+                sh -c "npm ci && npm run check && npm test"
+            displayName: Test the application
+
+  - stage: Build
+    condition: and(succeeded(), eq(variables['isMain'], 'True'))
+    jobs:
+      - job: Build
+        steps:
+          - template: templates/az.yml
+            parameters:
+              title: Build and push the image
+              run: |
+                registry=$(az acr list --resource-group "$NAME_PREFIX-global" --query '[0].loginServer' --output tsv)
+                az acr login --name "${registry%%.*}"
+                docker build --platform linux/amd64 --build-arg APP_VERSION="$IMAGE_TAG" \
+                  --label org.opencontainers.image.revision="$BUILD_SOURCEVERSION" \
+                  --tag "$registry/web:$IMAGE_TAG" app
+                docker push "$registry/web:$IMAGE_TAG"
+              env:
+                IMAGE_TAG: $(imageTag)
+
+  - stage: Standby
+    jobs:
+      - deployment: Standby
+        timeoutInMinutes: 60
+        environment: staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/az.yml
+                  parameters:
+                    title: Deploy to the standby color and test it
+                    run: sh scripts/bluegreen.sh deploy
+                    env:
+                      IMAGE_TAG: $(imageTag)
+                      REGION_KEYS: ${{ parameters.regions }}
+
+  - stage: Switch
+    jobs:
+      - template: templates/approve.yml
+        parameters:
+          message: "Release $(imageTag) is healthy on the standby color. Approve to send it production traffic."
+
+      - deployment: Switch
+        dependsOn: Approve
+        timeoutInMinutes: 60
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/az.yml
+                  parameters:
+                    title: Move production traffic
+                    run: sh scripts/bluegreen.sh switch
+                    env:
+                      IMAGE_TAG: $(imageTag)
+                      REGION_KEYS: ${{ parameters.regions }}

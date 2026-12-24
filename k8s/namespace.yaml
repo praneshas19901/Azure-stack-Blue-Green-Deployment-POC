@@ -1,0 +1,5 @@
+# scripts/platform-aks.sh fills in the values in double braces in this directory.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{NAMESPACE}}

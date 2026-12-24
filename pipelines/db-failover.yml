@@ -1,0 +1,53 @@
+# Moves the primary role of PostgreSQL to the server in the other region.
+name: db-$(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  - name: action
+    displayName: "switchover: planned, no data loss. promote: only after a region failure, can lose the last writes"
+    type: string
+    default: switchover
+    values:
+      - switchover
+      - promote
+
+trigger: none
+pr: none
+
+variables:
+  - template: variables.yml
+
+pool:
+  vmImage: $(agentImage)
+
+lockBehavior: sequential
+
+stages:
+  - stage: Database
+    jobs:
+      - job: Status
+        steps:
+          - template: templates/az.yml
+            parameters:
+              title: Show both servers
+              run: sh scripts/db-failover.sh status
+
+      - template: templates/approve.yml
+        parameters:
+          dependsOn: [Status]
+          message: "Action: ${{ parameters.action }}. Look at the Status job. Approve to move the primary role to the other region."
+
+      - deployment: Move
+        dependsOn: Approve
+        timeoutInMinutes: 90
+        environment: database
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/az.yml
+                  parameters:
+                    title: Move the primary role
+                    run: sh scripts/db-failover.sh "$DB_ACTION"
+                    env:
+                      DB_ACTION: ${{ parameters.action }}

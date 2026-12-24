@@ -1,0 +1,23 @@
+variable "allowed_cidrs" {
+  type = list(string)
+}
+
+variable "cidr" {
+  type = string
+}
+
+variable "location" {
+  type = string
+}
+
+variable "name" {
+  type = string
+}
+
+variable "resource_group_name" {
+  type = string
+}
+
+variable "tags" {
+  type = map(string)
+}

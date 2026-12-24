@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Something went wrong</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; font-family: system-ui, sans-serif;
+      background: #0b1220; color: #e6edf7;
+      display: grid; place-items: center; min-height: 100vh;
+    }
+    main { max-width: 34rem; padding: 2rem 1.5rem; text-align: center; }
+    .mark {
+      width: 3rem; height: 3rem; margin: 0 auto 1.5rem;
+      border-radius: 50%; background: #7f1d1d; color: #fecaca;
+      display: grid; place-items: center; font-size: 1.6rem; font-weight: 700;
+    }
+    h1 { font-size: 1.7rem; margin: 0 0 .75rem; }
+    p { line-height: 1.6; color: #a9b8d0; margin: 0 0 1.5rem; }
+    a {
+      display: inline-block; padding: .7rem 1.2rem; border-radius: .5rem;
+      background: #1d4ed8; color: #fff; text-decoration: none; font-weight: 600;
+    }
+    a:hover { background: #2563eb; }
+    small { display: block; margin-top: 1.5rem; color: #64748b; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark">!</div>
+    <h1>Something went wrong</h1>
+    <p id="detail">The website could not complete this request. Please try again in a moment.</p>
+    <a href="/">Go back to the start page</a>
+    <small id="code"></small>
+  </main>
+  <script>
+    var code = new URLSearchParams(location.search).get('code');
+    if (code) {
+      document.getElementById('detail').textContent =
+        'The website could not complete this request (status ' + code + '). Please try again in a moment.';
+      document.getElementById('code').textContent = 'Reference: HTTP ' + code;
+    }
+  </script>
+</body>
+</html>
